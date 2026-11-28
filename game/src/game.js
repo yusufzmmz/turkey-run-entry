@@ -3,6 +3,7 @@
 
 import { COURSE, GROUND_Y, INK, STEP, VIEW } from './config.js';
 import { EV, GATE_X, PROP_BOX, createWorld, ovenFlameOn } from './world.js';
+import { escapeGrade } from './missions.js';
 import {
   drawBackground,
   drawBale,
@@ -13,9 +14,15 @@ import {
   drawHaystackBack,
   drawHaystackFront,
   drawKnife,
+  drawMud,
   drawOven,
+  drawPepper,
+  drawRing,
   drawTurkey,
 } from './sprites.js';
+
+/** The best score of this sitting, kept so the end screen can dare the player to beat it. */
+let bestScore = 0;
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -67,6 +74,10 @@ export function createGame(canvas, seed) {
         this.banner = `Stage ${world.stageIndex + 1} — ${COURSE.stages[world.stageIndex].name}`;
         this.bannerLeft = 2.4;
       }
+      if (events & EV.MISSION) {
+        this.banner = 'MISSION COMPLETE — +1 PEPPER DASH!';
+        this.bannerLeft = 2.6;
+      }
       if (events & (EV.HIT | EV.CAUGHT)) this.hurtFlash = 0.35;
       this.bannerLeft = Math.max(0, this.bannerLeft - STEP);
       this.hurtFlash = Math.max(0, this.hurtFlash - STEP);
@@ -83,6 +94,10 @@ export function createGame(canvas, seed) {
       if (GATE_X - cam > -260 && GATE_X - cam < VIEW.width) drawGate(ctx, GATE_X - cam, GROUND_Y);
 
       const sx = (prop) => prop.x - cam;
+      // Mud lies flat on the ground, under everything that runs over it.
+      for (const prop of world.props) {
+        if (prop.kind === 'mud' && sx(prop) > -220 && sx(prop) < VIEW.width + 60) drawMud(ctx, sx(prop), GROUND_Y, PROP_BOX.mud.w);
+      }
       // Haystack backs go down first so the turkey can slip behind the fronts.
       for (const prop of world.props) {
         if (prop.kind === 'haystack' && sx(prop) > -180 && sx(prop) < VIEW.width + 60) drawHaystackBack(ctx, sx(prop), GROUND_Y);
@@ -94,6 +109,7 @@ export function createGame(canvas, seed) {
         else if (prop.kind === 'oven') drawOven(ctx, sx(prop), GROUND_Y, ovenFlameOn(prop, world.time), world.time);
         else if (prop.kind === 'knife') drawKnife(ctx, sx(prop) + PROP_BOX.knife.w / 2, GROUND_Y - 48, world.time * 2 + prop.phase);
         else if (prop.kind === 'corn') drawCorn(ctx, sx(prop) + 15, GROUND_Y - 28 - (prop.lift || 0), world.time * 3 + prop.x);
+        else if (prop.kind === 'ring') drawRing(ctx, sx(prop) + PROP_BOX.ring.w / 2, GROUND_Y - prop.lift, world.time * 2 + prop.x);
       }
 
       const turkey = world.turkey;
@@ -101,6 +117,18 @@ export function createGame(canvas, seed) {
       drawFarmer(ctx, farmer.x - cam, GROUND_Y, { runPhase: farmer.runPhase, mode: farmer.mode });
       if (!turkey.hidden) {
         const feetY = GROUND_Y - turkey.lift;
+        if (turkey.dashing) {
+          // Pepper-fire streaks: the burst made visible.
+          ctx.strokeStyle = 'rgba(240,127,26,0.75)';
+          ctx.lineWidth = 4;
+          for (let i = 0; i < 3; i += 1) {
+            const y = feetY - 14 - i * 16;
+            ctx.beginPath();
+            ctx.moveTo(turkey.x - cam - 34, y);
+            ctx.lineTo(turkey.x - cam - 34 - 44 - i * 14, y);
+            ctx.stroke();
+          }
+        }
         drawTurkey(ctx, turkey.x - cam, feetY, {
           runPhase: turkey.runPhase,
           sliding: turkey.sliding,
@@ -157,6 +185,32 @@ export function createGame(canvas, seed) {
       drawCorn(ctx, 1148, 45, 0);
       text(ctx, `× ${world.corn}`, 1172, 46, { font: 'bold 24px system-ui, sans-serif' });
 
+      // The mission panel: this stage's errand, its count and its little progress bar.
+      const mission = world.mission;
+      panel(ctx, 18, 84, 520, 46);
+      if (mission.done) {
+        text(ctx, `✓ MISSION DONE — ${mission.kind.name}`, 34, 108, { font: 'bold 21px system-ui, sans-serif', colour: '#a8e07c' });
+      } else {
+        text(ctx, `MISSION · ${mission.kind.name}`, 34, 108, {
+          font: 'bold 20px system-ui, sans-serif',
+        });
+        ctx.fillStyle = 'rgba(255,243,214,0.25)';
+        ctx.fillRect(330, 101, 110, 12);
+        ctx.fillStyle = INK.corn;
+        ctx.fillRect(330, 101, 110 * (mission.progress / mission.kind.target), 12);
+        text(ctx, `${mission.progress}/${mission.kind.target}`, 452, 108, { font: 'bold 17px system-ui, sans-serif' });
+      }
+
+      // Pepper dash charges, right under the lives: spent peppers go pale.
+      panel(ctx, 962, 84, 300, 46);
+      for (let i = 0; i < 3; i += 1) {
+        ctx.save();
+        ctx.globalAlpha = i < world.turkey.dashCharges ? 1 : 0.25;
+        drawPepper(ctx, 992 + i * 34, 108);
+        ctx.restore();
+      }
+      text(ctx, 'DASH — SHIFT', 1096, 108, { font: 'bold 19px system-ui, sans-serif' });
+
       // The catch meter: the farmer's nose, filling as he closes in.
       const mw = 380;
       const mx = (VIEW.width - mw) / 2;
@@ -185,10 +239,11 @@ export function createGame(canvas, seed) {
       });
       const lines = [
         'Outrun the farmer through the farmyard, the barnyard and the kitchen.',
-        'SPACE / W — jump fences, hay bales and ovens',
+        'SPACE / W — jump fences, hay bales, ovens and the barnyard mud',
         'S / ↓ — slide under carving knives · duck in a haystack to hide',
-        'Grab corn for points. Reach the open gate at 1,800 m to escape.',
-        'Three hits — or one caught turkey — and it is dinner time.',
+        'SHIFT — pepper dash: burst through a fence, if you carry a pepper',
+        'Finish each stage\u2019s mission — corn, feather rings, close shaves —',
+        'to earn more peppers. Reach the open gate at 1,800 m to escape.',
       ];
       lines.forEach((line, i) => text(ctx, line, VIEW.width / 2, 292 + i * 36, { font: '21px system-ui, sans-serif', align: 'center' }));
       const pulse = 0.65 + Math.sin(this.elapsed * 4) * 0.35;
@@ -207,25 +262,32 @@ export function createGame(canvas, seed) {
     drawEnd(escaped) {
       ctx.fillStyle = 'rgba(29,16,5,0.5)';
       ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-      panel(ctx, 290, 150, 700, 400, 'rgba(43,26,14,0.9)');
-      text(ctx, escaped ? 'YOU ESCAPED!' : 'CAUGHT!', VIEW.width / 2, 226, {
+      panel(ctx, 290, 118, 700, 478, 'rgba(43,26,14,0.9)');
+      text(ctx, escaped ? 'YOU ESCAPED!' : 'CAUGHT!', VIEW.width / 2, 192, {
         font: 'bold 68px Georgia, serif',
         align: 'center',
         colour: escaped ? '#a8e07c' : '#ff9a8a',
       });
-      text(ctx, escaped ? 'Through the gate and free as a bird — no dinner tonight.' : 'The farmer got his Thanksgiving dinner after all…', VIEW.width / 2, 282, {
+      text(ctx, escaped ? 'Through the gate and free as a bird — no dinner tonight.' : 'The farmer got his Thanksgiving dinner after all…', VIEW.width / 2, 248, {
         font: 'italic 22px Georgia, serif',
         align: 'center',
+      });
+      if (world.score > bestScore) bestScore = world.score;
+      text(ctx, escapeGrade(world.score, escaped), VIEW.width / 2, 302, {
+        font: 'bold 27px Georgia, serif',
+        align: 'center',
+        colour: '#ffb347',
       });
       const rows = [
         `Distance  ${Math.floor(world.distanceM)} m of 1,800 m`,
         `Corn grabbed  ${world.corn}`,
-        `Final score  ${world.score}`,
+        `Missions completed  ${world.missions.completedCount} of 3`,
+        `Final score  ${world.score}   ·   Best  ${bestScore}`,
       ];
-      rows.forEach((row, i) => text(ctx, row, VIEW.width / 2, 348 + i * 40, { font: 'bold 25px system-ui, sans-serif', align: 'center' }));
+      rows.forEach((row, i) => text(ctx, row, VIEW.width / 2, 356 + i * 42, { font: 'bold 25px system-ui, sans-serif', align: 'center' }));
       const pulse = 0.65 + Math.sin(this.elapsed * 4) * 0.35;
       ctx.globalAlpha = pulse;
-      text(ctx, 'Press ENTER or tap to run again', VIEW.width / 2, 500, { font: 'bold 26px system-ui, sans-serif', align: 'center', colour: '#ffe9a3' });
+      text(ctx, 'Press ENTER or tap to run again', VIEW.width / 2, 556, { font: 'bold 26px system-ui, sans-serif', align: 'center', colour: '#ffe9a3' });
       ctx.globalAlpha = 1;
     },
   };

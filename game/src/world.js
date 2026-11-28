@@ -2,10 +2,11 @@
 // knives, kitchen ovens, corn and haystacks), then steps the turkey and the farmer through
 // it, judging collisions, the catch meter, the score and the finish gate.
 
-import { COURSE, METER, SCORE } from './config.js';
+import { COURSE, FARMER, METER, MUD, SCORE } from './config.js';
 import { chance, intRange, makeRandom, range } from './random.js';
 import { createTurkey } from './turkey.js';
 import { createFarmer } from './farmer.js';
+import { createMissionBook } from './missions.js';
 
 /** Event bits returned by step(), so the shell can play sounds and flash warnings. */
 export const EV = {
@@ -18,6 +19,11 @@ export const EV = {
   ESCAPED: 64,
   STAGE: 128,
   GOBBLE: 256,
+  RING: 512,
+  SHAVE: 1024,
+  MISSION: 2048,
+  DASH: 4096,
+  SMASH: 8192,
 };
 
 export const GATE_X = Math.round((COURSE.stageLengthM * COURSE.stages.length) / COURSE.metresPerPixel);
@@ -31,6 +37,8 @@ export const PROP_BOX = {
   knife: { w: 56, bottom: 39, top: 57 },
   corn: { w: 30, bottom: 10, top: 46 },
   haystack: { w: 120, bottom: 0, top: 88 },
+  ring: { w: 64, bottom: 0, top: 0 },
+  mud: { w: MUD.width, bottom: 0, top: 2 },
 };
 
 /** Oven flame cycle: burns 0.9 s in every 2.6 s; the phase is fixed by the oven's place. */
@@ -55,6 +63,10 @@ function layoutCourse(seed) {
     } else if (roll < 0.74) {
       props.push({ kind: 'knife', x, phase: range(next, 0, 6), spent: false });
       x += range(next, 480, 820) - stage * 55;
+    } else if (roll < 0.85) {
+      // A feather ring hangs at jump height: flown through, never merely passed.
+      props.push({ kind: 'ring', x: x + 30, lift: intRange(next, 76, 118), spent: false });
+      x += range(next, 430, 640);
     } else {
       // A little arc or line of corn: the greedy player's temptation.
       const count = intRange(next, 3, 5);
@@ -74,6 +86,16 @@ function layoutCourse(seed) {
     }
     props.push({ kind: 'haystack', x: hx, spent: false });
   }
+  // Barnyard mud: the second stage's puddles get clear patches of their own, so a
+  // wading turkey is a choice the course offered, never a trap it hid.
+  const stagePx = COURSE.stageLengthM / COURSE.metresPerPixel;
+  for (let mx = START_X + stagePx + 1600; mx < START_X + stagePx * 2 - 900; mx += range(next, 2100, 3100)) {
+    for (let i = props.length - 1; i >= 0; i -= 1) {
+      const p = props[i];
+      if (p.kind !== 'corn' && p.kind !== 'ring' && p.kind !== 'haystack' && p.x > mx - 170 && p.x < mx + MUD.width + 170) props.splice(i, 1);
+    }
+    props.push({ kind: 'mud', x: mx, spent: false });
+  }
   props.sort((a, b) => a.x - b.x);
   return props;
 }
@@ -88,10 +110,12 @@ export function createWorld(seed) {
     farmer,
     meter,
     props: [],
+    missions: createMissionBook(seed),
     time: 0,
     lives: 3,
     corn: 0,
     cornScore: 0,
+    bonusScore: 0,
     stageIndex: 0,
     status: 'running', // 'running' | 'over' | 'escaped'
     spotted: false,
@@ -100,7 +124,11 @@ export function createWorld(seed) {
       return Math.max(0, (turkey.x - START_X) * COURSE.metresPerPixel);
     },
     get score() {
-      return Math.floor(this.distanceM) * SCORE.metre + this.cornScore + (this.status === 'escaped' ? SCORE.escapeBonus : 0);
+      return Math.floor(this.distanceM) * SCORE.metre + this.cornScore + this.bonusScore + (this.status === 'escaped' ? SCORE.escapeBonus : 0);
+    },
+    /** The current stage's mission, as the HUD reads it. */
+    get mission() {
+      return this.missions.forStage(this.stageIndex);
     },
     /** The haystack covering the turkey's centre right now, or null. */
     get stackAt() {
@@ -110,6 +138,7 @@ export function createWorld(seed) {
 
     reset(newSeed) {
       this.props = layoutCourse(newSeed);
+      this.missions = createMissionBook(newSeed);
       turkey.reset(START_X);
       farmer.reset(START_X);
       meter.value = 0;
@@ -117,9 +146,19 @@ export function createWorld(seed) {
       this.lives = 3;
       this.corn = 0;
       this.cornScore = 0;
+      this.bonusScore = 0;
       this.stageIndex = 0;
       this.status = 'running';
       this.spotted = false;
+    },
+
+    /** Count one deed toward the stage mission; a finished mission pays out at once. */
+    noteDeed(unit, add) {
+      if (this.missions.record(this.stageIndex, unit) === 'done') {
+        this.bonusScore += SCORE.mission;
+        turkey.earnDash();
+        add(EV.MISSION);
+      }
     },
 
     /** Advance the whole world one fixed step; returns the EV bits that fired. */
@@ -129,14 +168,22 @@ export function createWorld(seed) {
       this.time += dt;
 
       const stackAt = this.stackAt;
+      // Mud underfoot, read before the turkey moves: a grounded bird in a puddle
+      // wades at half pace until it jumps clear or wades out.
+      const inMud = this.props.some(
+        (p) => p.kind === 'mud' && turkey.x > p.x - 10 && turkey.x < p.x + MUD.width + 10,
+      );
+      turkey.surfaceFactor = inMud ? MUD.slowFactor : 1;
       const turkeyEvents = turkey.step(dt, {
         jump: controls.jump,
         ducking: controls.ducking,
+        dash: controls.dash,
         inStack: stackAt !== null,
       });
       if (turkeyEvents.includes('jump')) events |= EV.JUMP;
       if (turkeyEvents.includes('land')) events |= EV.LAND;
       if (turkeyEvents.includes('sneeze')) events |= EV.GOBBLE;
+      if (turkeyEvents.includes('dash')) events |= EV.DASH;
 
       // Thrown knives keep coming: once one is on its way in (within sight ahead of
       // the turkey) it drifts toward the turkey through the world. Before that it
@@ -151,12 +198,15 @@ export function createWorld(seed) {
       this.spotted = meter.value > 0.25;
       if (this.spotted && !wasSpotted) events |= EV.SPOTTED;
 
-      if (farmer.step(dt, turkey, meter, stackAt) === 'caught') {
+      if (farmer.step(dt, turkey, meter, stackAt, FARMER.stagePressure[this.stageIndex]) === 'caught') {
         events |= this.loseLife(true);
         if (this.status !== 'running') return events;
       }
 
       this.judgeCollisions((bit) => {
+        events |= bit;
+      });
+      this.judgeNearMisses((bit) => {
         events |= bit;
       });
 
@@ -178,7 +228,7 @@ export function createWorld(seed) {
       for (const prop of this.props) {
         if (prop.spent) continue;
         const spec = PROP_BOX[prop.kind];
-        if (!spec || prop.kind === 'haystack') continue;
+        if (!spec || prop.kind === 'haystack' || prop.kind === 'mud') continue;
         if (prop.x > turkey.x + 320 || prop.x + spec.w < turkey.x - 320) continue;
         const overlapsX = box.right > prop.x + 5 && box.left < prop.x + spec.w - 5;
         if (!overlapsX) continue;
@@ -189,16 +239,66 @@ export function createWorld(seed) {
             this.corn += 1;
             this.cornScore += SCORE.corn;
             add(EV.CORN);
+            this.noteDeed('corn', add);
+          }
+          continue;
+        }
+        if (prop.kind === 'ring') {
+          // Flown through, not brushed past: airborne, with the ring's hoop around the body.
+          if (turkey.lift > 20 && box.top > prop.lift - 54 && box.bottom < prop.lift + 54) {
+            prop.spent = true;
+            this.bonusScore += SCORE.ring;
+            add(EV.RING);
+            this.noteDeed('rings', add);
           }
           continue;
         }
         let top = spec.top;
         if (prop.kind === 'oven' && ovenFlameOn(prop, this.time)) top = 172;
         if (box.bottom < top && box.top > spec.bottom) {
-          if (turkey.grace <= 0 && !turkey.hidden) {
+          // A pepper dash does not stop for fences or hay bales: it goes through them.
+          if (turkey.dashing && (prop.kind === 'fence' || prop.kind === 'bale')) {
+            prop.spent = true;
+            this.bonusScore += SCORE.smash;
+            add(EV.SMASH);
+            continue;
+          }
+          if (turkey.grace <= 0 && !turkey.hidden && !turkey.dashing) {
             prop.spent = true;
             add(EV.HIT);
             add(this.loseLife(false));
+          }
+        }
+      }
+    },
+
+    /**
+     * Close shaves: a hazard slipped past by a feather's width pays bravery points
+     * and counts toward the Close Shaves mission. The clearance is tracked while
+     * the hazard is alongside — feet past a fence's top, back under a knife's edge.
+     */
+    judgeNearMisses(add) {
+      const box = turkey.box;
+      for (const prop of this.props) {
+        if (prop.spent || prop.counted) continue;
+        if (prop.kind !== 'fence' && prop.kind !== 'bale' && prop.kind !== 'oven' && prop.kind !== 'knife') continue;
+        const spec = PROP_BOX[prop.kind];
+        if (prop.x > turkey.x + 160 || prop.x + spec.w < turkey.x - 160) continue;
+        let clear;
+        if (prop.kind === 'knife') {
+          clear = spec.bottom - box.top;
+        } else {
+          let top = spec.top;
+          if (prop.kind === 'oven' && ovenFlameOn(prop, this.time)) top = 172;
+          clear = box.bottom - top;
+        }
+        prop.minClear = prop.minClear === undefined ? clear : Math.min(prop.minClear, clear);
+        if (prop.x + spec.w < box.left - 6) {
+          prop.counted = true;
+          if (prop.minClear >= 0 && prop.minClear <= 30 && !turkey.hidden) {
+            this.bonusScore += SCORE.shave;
+            add(EV.SHAVE);
+            this.noteDeed('shaves', add);
           }
         }
       }

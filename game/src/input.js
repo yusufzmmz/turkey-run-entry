@@ -8,6 +8,7 @@ export function createInput(target) {
   const codeFor = {
     jump: ['Space', 'ArrowUp', 'KeyW'],
     slide: ['ArrowDown', 'KeyS'],
+    dash: ['ShiftLeft', 'ShiftRight', 'KeyJ'],
     pause: ['KeyP', 'Escape'],
     mute: ['KeyM'],
     confirm: ['Enter', 'Space'],
@@ -44,6 +45,7 @@ export function createInput(target) {
     /** Edge reads: true once per physical press; call endStep() after each simulation step. */
     jumpPressed: () => any(codeFor.jump, pressed) || pressed.has('Pointer'),
     slidePressed: () => any(codeFor.slide, pressed),
+    dashPressed: () => any(codeFor.dash, pressed),
     pausePressed: () => any(codeFor.pause, pressed),
     mutePressed: () => any(codeFor.mute, pressed),
     confirmPressed: () => any(codeFor.confirm, pressed),

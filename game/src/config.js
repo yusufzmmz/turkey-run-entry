@@ -36,6 +36,44 @@ export const FARMER = {
   lungeSpeed: 460,
   /** Seconds he spends searching a haystack before he gives up. */
   searchSeconds: 2.2,
+  /**
+   * How much sharper he hunts in each stage: the farmyard teaches him the turkey's
+   * tricks, the barnyard makes him methodical, and in the kitchen he knows every
+   * hiding place. Multipliers on sight range, meter fill, search time and lunge speed.
+   */
+  stagePressure: [
+    { sight: 1, fill: 1, search: 1, lunge: 1 },
+    { sight: 1.12, fill: 1.2, search: 0.85, lunge: 1.05 },
+    { sight: 1.25, fill: 1.45, search: 0.7, lunge: 1.15 },
+  ],
+};
+
+/** The pepper dash: a stolen hot pepper buys one burst of impossible speed. */
+export const DASH = {
+  /** Charges the turkey starts every run holding. */
+  startCharges: 1,
+  /** Most charges it can carry at once. */
+  maxCharges: 3,
+  /** Seconds one dash lasts. */
+  seconds: 0.45,
+  /** Speed multiplier while a dash burns. */
+  speedFactor: 1.9,
+};
+
+/** Barnyard mud: a grounded turkey wades at half pace; the farmer's boots do not care. */
+export const MUD = { slowFactor: 0.5, width: 150 };
+
+/**
+ * The Great Escape Plan: one mission per stage, drawn from three kinds in a seeded
+ * rotation, so a run's errands differ from the last one's. Finishing a mission pays
+ * a pepper dash charge and a score bonus — the plan rewards the greedy and the brave.
+ */
+export const MISSIONS = {
+  kinds: [
+    { id: 'corn-haul', name: 'Corn Haul', unit: 'corn', target: 10, order: 'Grab the corn' },
+    { id: 'feather-rings', name: 'Feather Rings', unit: 'rings', target: 3, order: 'Fly the feather rings' },
+    { id: 'close-shaves', name: 'Close Shaves', unit: 'shaves', target: 3, order: 'Graze the dangers' },
+  ],
 };
 
 /** The catch meter: fills while the farmer can see the turkey up close, drains while hidden. */
@@ -60,7 +98,7 @@ export const COURSE = {
   ],
 };
 
-export const SCORE = { corn: 25, metre: 1, escapeBonus: 500 };
+export const SCORE = { corn: 25, metre: 1, escapeBonus: 500, ring: 15, shave: 20, smash: 10, mission: 150 };
 
 /** Shared autumn colours for props that do not belong to one stage. */
 export const INK = {

@@ -25,6 +25,11 @@ function announce(message) {
 function playEvents(events) {
   if (events & EV.JUMP) audio.jump();
   if (events & EV.CORN) audio.corn();
+  if (events & EV.RING) audio.ring();
+  if (events & EV.SHAVE) audio.shave();
+  if (events & EV.DASH) audio.dash();
+  if (events & EV.SMASH) audio.thud();
+  if (events & EV.MISSION) audio.mission();
   if (events & EV.HIT) audio.hit();
   if (events & EV.SPOTTED) audio.spotted();
   if (events & EV.GOBBLE) audio.gobble();
@@ -87,6 +92,7 @@ if (params.has('shot')) {
     const events = game.step({
       jump: input.jumpPressed(),
       ducking: input.slideHeld(),
+      dash: input.dashPressed(),
     });
     playEvents(events);
     if (game.screen === SCREEN_OVER) announce(`Caught! Final score ${game.world.score}. Press Enter to run again.`);

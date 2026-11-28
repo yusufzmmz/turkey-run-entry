@@ -75,5 +75,23 @@ export function createAudio() {
     thud() {
       blip({ type: 'sine', from: 140, to: 55, dur: 0.1, gain: 0.06 });
     },
+    dash() {
+      // A pepper-fire whoosh: a fast downward sweep with a hot edge.
+      blip({ type: 'sawtooth', from: 900, to: 240, dur: 0.22, gain: 0.045 });
+      blip({ type: 'sine', from: 1400, to: 500, dur: 0.18, gain: 0.03 });
+    },
+    ring() {
+      // Two bright chimes, a feather's worth of sparkle.
+      blip({ type: 'sine', from: 1568, dur: 0.1, gain: 0.04 });
+      blip({ type: 'sine', from: 2093, at: 0.07, dur: 0.14, gain: 0.04 });
+    },
+    shave() {
+      blip({ type: 'square', from: 1800, to: 2400, dur: 0.05, gain: 0.025 });
+    },
+    mission() {
+      // A small fanfare: the plan, one errand richer.
+      const notes = [659, 784, 988, 1319];
+      notes.forEach((freq, i) => blip({ type: 'triangle', from: freq, at: i * 0.09, dur: 0.15, gain: 0.05 }));
+    },
   };
 }

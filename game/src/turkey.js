@@ -1,7 +1,7 @@
 // The turkey: an auto-running bird the player steers with jump, slide and hide.
 // Owns its vertical physics, its stumble and grace timers, and asks the world about haystacks.
 
-import { TURKEY } from './config.js';
+import { DASH, TURKEY } from './config.js';
 
 export function createTurkey() {
   return {
@@ -16,6 +16,11 @@ export function createTurkey() {
     grace: 0,
     hideTime: 0,
     runPhase: 0,
+    /** Pepper dash: charges carried and the seconds left of the burst burning now. */
+    dashCharges: DASH.startCharges,
+    dashLeft: 0,
+    /** Ground factor the world sets each step: mud underfoot slows a grounded bird. */
+    surfaceFactor: 1,
 
     get grounded() {
       return this.lift <= 0;
@@ -25,8 +30,27 @@ export function createTurkey() {
       const h = this.sliding ? TURKEY.slideHeight : TURKEY.height;
       return { left: this.x - 26, right: this.x + 28, bottom: this.lift, top: this.lift + h };
     },
+    get dashing() {
+      return this.dashLeft > 0;
+    },
     get speed() {
-      return TURKEY.runSpeed * (this.stumble > 0 ? TURKEY.stumbleFactor : 1);
+      let pace = TURKEY.runSpeed * (this.stumble > 0 ? TURKEY.stumbleFactor : 1);
+      if (this.dashing) pace *= DASH.speedFactor;
+      else if (this.grounded) pace *= this.surfaceFactor;
+      return pace;
+    },
+
+    /** Burn one pepper charge, if any are carried. Returns true when a dash starts. */
+    tryDash() {
+      if (this.dashCharges <= 0 || this.dashing || this.hidden) return false;
+      this.dashCharges -= 1;
+      this.dashLeft = DASH.seconds;
+      return true;
+    },
+
+    /** Earn a pepper charge (a finished mission pays one), up to the carry limit. */
+    earnDash() {
+      this.dashCharges = Math.min(DASH.maxCharges, this.dashCharges + 1);
     },
 
     reset(x) {
@@ -38,16 +62,21 @@ export function createTurkey() {
       this.stumble = 0;
       this.grace = 0;
       this.hideTime = 0;
+      this.dashCharges = DASH.startCharges;
+      this.dashLeft = 0;
+      this.surfaceFactor = 1;
     },
 
     /**
      * Advance one step. `ducking` is the player's slide/hide hold; `inStack` says a haystack
      * covers the turkey's centre this step. Returns events that fired: 'jump' | 'land' | 'sneeze'.
      */
-    step(dt, { jump = false, ducking = false, inStack = false }) {
+    step(dt, { jump = false, ducking = false, dash = false, inStack = false }) {
       const events = [];
       this.stumble = Math.max(0, this.stumble - dt);
       this.grace = Math.max(0, this.grace - dt);
+      this.dashLeft = Math.max(0, this.dashLeft - dt);
+      if (dash && this.tryDash()) events.push('dash');
 
       // Hiding: ducking inside a haystack, on the ground. A turkey can only hold its
       // breath so long: after four seconds it sneezes itself out of cover.

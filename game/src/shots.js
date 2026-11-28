@@ -1,8 +1,8 @@
-// The screenshot scenes behind ?shot=start|play|hide|end. Each one steps the real game
+// The screenshot scenes behind ?shot=start|play|kitchen|end. Each one steps the real game
 // forward from a fresh, seeded world with a small autopilot at the controls, so every
 // screenshot is a genuine frame of play and the same seed always gives the same frame.
 
-import { PROP_BOX } from './world.js';
+import { PROP_BOX, ovenFlameOn } from './world.js';
 import { SCREEN_ESCAPED, SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './game.js';
 
 const MAX_STEPS = 60 * 240;
@@ -13,12 +13,13 @@ const MAX_STEPS = 60 * 240;
  * With hide set but `greedy` false it plays cautiously; the end scene uses the same pilot
  * for the whole course, so its result is whatever a decent run earns.
  */
-function makePilot(world, { hide = false } = {}) {
+function makePilot(world, { hide = false, dash = false } = {}) {
   const turkey = world.turkey;
   return function controls() {
     let jump = false;
     let ducking = false;
-    if (world.status !== 'running') return { jump, ducking };
+    let dashNow = false;
+    if (world.status !== 'running') return { jump, ducking, dash: dashNow };
 
     // Jump the lunge: when the farmer commits and closes in, get airborne — he
     // whiffs, dumps the meter and stumbles, and the run breathes again.
@@ -34,6 +35,14 @@ function makePilot(world, { hide = false } = {}) {
       if (prop.kind === 'knife' && dist < 190 && dist > -110) ducking = true;
       if ((prop.kind === 'fence' || prop.kind === 'bale') && dist < 105 && dist > 0 && turkey.grounded) jump = true;
       if (prop.kind === 'oven' && dist < 98 && dist > 0 && turkey.grounded) jump = true;
+      if (prop.kind === 'ring' && dist < 78 && dist > 10 && turkey.grounded) jump = true;
+      if (prop.kind === 'mud' && dist < 120 && dist > 0 && turkey.grounded) jump = true;
+      // In the kitchen scene the pilot spends a pepper the bold way: straight
+      // through a fence it would rather not jump.
+      if (dash && (prop.kind === 'fence' || prop.kind === 'bale') && dist < 52 && dist > 0 && turkey.dashCharges > 0 && world.stageIndex === 2) {
+        dashNow = true;
+        jump = false;
+      }
       if (prop.kind === 'haystack') {
         const inside = turkey.x > prop.x + 14 && turkey.x < prop.x + PROP_BOX.haystack.w - 14;
         if ((hide || world.meter.value > 0.55) && (inside || (dist < 130 && dist > 0))) {
@@ -50,7 +59,7 @@ function makePilot(world, { hide = false } = {}) {
       const gap = turkey.x - world.farmer.x;
       ducking = !(world.farmer.mode === 'chase' && gap > 220);
     }
-    return { jump, ducking };
+    return { jump, ducking, dash: dashNow };
   };
 }
 
@@ -63,21 +72,32 @@ export function stageShot(game, name) {
 
   if (name === 'play') {
     const pilot = makePilot(world);
-    for (let i = 0; i < 60 * 16 && world.status === 'running'; i += 1) game.step(pilot());
+    for (let i = 0; i < 60 * 30 && world.status === 'running'; i += 1) {
+      game.step(pilot());
+      const t = i / 60;
+      // The money frame: mid-jump, something worth jumping in view, bird visible.
+      const obstacleNear = world.props.some(
+        (p) => !p.spent && p.x - world.turkey.x > 0 && p.x - world.turkey.x < 700 && p.kind !== 'corn' && p.kind !== 'mud',
+      );
+      if (t > 6 && world.turkey.lift > 50 && obstacleNear) break;
+      if (t > 20 && !world.turkey.hidden) break;
+    }
     game.screen = SCREEN_PLAY;
     return game.screen;
   }
 
-  if (name === 'hide') {
-    const pilot = makePilot(world, { hide: true });
-    let settled = 0;
+  if (name === 'kitchen') {
+    const pilot = makePilot(world, { dash: true });
     for (let i = 0; i < MAX_STEPS && world.status === 'running'; i += 1) {
       game.step(pilot());
-      // The money frame: turkey tucked away, farmer searching the stack, meter draining.
-      if (world.turkey.hidden && world.farmer.mode === 'search') {
-        settled += 1;
-        if (settled > 45) break;
-      }
+      if (world.stageIndex !== 2) continue;
+      // The money frame: the kitchen at full pressure — mid-dash, or a lit oven
+      // ahead with the farmer close enough to smell the pepper.
+      if (world.turkey.dashing) break;
+      const litOvenNear = world.props.some(
+        (p) => p.kind === 'oven' && p.x - world.turkey.x > 0 && p.x - world.turkey.x < 460 && ovenFlameOn(p, world.time),
+      );
+      if (litOvenNear && world.turkey.x - world.farmer.x < 620) break;
     }
     game.screen = SCREEN_PLAY;
     return game.screen;

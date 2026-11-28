@@ -313,6 +313,72 @@ export function drawGate(ctx, sx, groundY) {
   ctx.fillText('FREEDOM →', sx + 110, groundY - 218);
 }
 
+/** A feather ring: a hoop of the turkey's own lost feathers, glowing at jump height. */
+export function drawRing(ctx, sx, centreY, sway) {
+  ctx.save();
+  ctx.translate(sx, centreY);
+  // The glow first, so the hoop reads as worth flying through.
+  const glow = ctx.createRadialGradient(0, 0, 8, 0, 0, 52);
+  glow.addColorStop(0, 'rgba(255,233,163,0.5)');
+  glow.addColorStop(1, 'rgba(255,233,163,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(-52, -52, 104, 104);
+  ctx.rotate(Math.sin(sway) * 0.08);
+  ctx.strokeStyle = '#ffe9a3';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(0, 0, 34, 0, Math.PI * 2);
+  ctx.stroke();
+  // Feathers tied around the hoop, tips outward.
+  for (let i = 0; i < 9; i += 1) {
+    const a = (i / 9) * Math.PI * 2;
+    ctx.save();
+    ctx.translate(Math.cos(a) * 36, Math.sin(a) * 36);
+    ctx.rotate(a + Math.PI / 2);
+    ellipse(ctx, 0, -7, 5, 11, i % 2 ? '#e8a04c' : '#c97b2f');
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/** Barnyard mud: a wide, shining puddle that swallows a running bird's pace. */
+export function drawMud(ctx, sx, groundY, width) {
+  ellipse(ctx, sx + width / 2, groundY - 3, width / 2, 9, '#5d4037');
+  ellipse(ctx, sx + width / 2, groundY - 5, width / 2 - 12, 6, '#6d4c41');
+  // A sky shine and two innocent-looking ripples.
+  ellipse(ctx, sx + width * 0.34, groundY - 6, 20, 2.4, 'rgba(255,243,214,0.35)');
+  ctx.strokeStyle = 'rgba(43,26,14,0.4)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(sx + width * 0.66, groundY - 5, 12, 2.6, 0, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+/** A hot pepper, drawn small: the dash charge icon for the HUD. */
+export function drawPepper(ctx, x, y) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(0.5);
+  // The curved red body.
+  ctx.fillStyle = '#d43a2f';
+  ctx.beginPath();
+  ctx.moveTo(-3, -8);
+  ctx.quadraticCurveTo(12, -6, 11, 6);
+  ctx.quadraticCurveTo(10, 14, 2, 15);
+  ctx.quadraticCurveTo(9, 6, 5, 0);
+  ctx.quadraticCurveTo(1, -4, -3, -8);
+  ctx.closePath();
+  ctx.fill();
+  // The green stem.
+  ctx.strokeStyle = INK.good;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-2, -8);
+  ctx.quadraticCurveTo(-4, -13, 1, -15);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /** The scrolling backdrop for a stage: sky, far silhouettes, ground. Parallax from cameraX. */
 export function drawBackground(ctx, stage, stageIndex, cameraX) {
   const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);

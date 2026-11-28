@@ -27,7 +27,7 @@ export function createFarmer() {
      * `stackAt` is the world x of the haystack the turkey is hiding in, or null.
      * Returns 'caught' when he lays a hand on the turkey, else null.
      */
-    step(dt, turkey, meter, stackAt) {
+    step(dt, turkey, meter, stackAt, pressure = FARMER.stagePressure[0]) {
       const gap = turkey.x - this.x;
 
       if (turkey.hidden && stackAt !== null) {
@@ -40,7 +40,7 @@ export function createFarmer() {
           if (Math.abs(target - this.x) < 4) {
             this.mode = 'search';
             this.searchAt = stackAt;
-            this.searchLeft = FARMER.searchSeconds;
+            this.searchLeft = FARMER.searchSeconds * pressure.search;
           }
         } else {
           this.searchLeft -= dt;
@@ -57,10 +57,11 @@ export function createFarmer() {
 
       if (this.mode === 'search') this.mode = 'chase';
 
-      // What he sees: a visible turkey inside sight range fills the meter, faster up close.
-      if (gap < METER.sightRange && gap > -20) {
-        let rate = METER.fillPerSecond;
-        if (gap < METER.closeRange) rate += METER.closeBonus;
+      // What he sees: a visible turkey inside sight range fills the meter, faster up
+      // close — and faster again in each later stage, as the pressure table sharpens him.
+      if (gap < METER.sightRange * pressure.sight && gap > -20) {
+        let rate = METER.fillPerSecond * pressure.fill;
+        if (gap < METER.closeRange) rate += METER.closeBonus * pressure.fill;
         meter.value = Math.min(1, meter.value + rate * dt);
       } else {
         meter.value = Math.max(0, meter.value - METER.drainPerSecond * 0.6 * dt);
@@ -75,25 +76,29 @@ export function createFarmer() {
       if (turkey.grace > 0 && this.mode === 'lunge') this.mode = 'chase';
       const wantedGap = this.mode === 'lunge' ? 6 : 330 - meter.value * 264;
       const target = turkey.x - wantedGap;
-      let speed = this.mode === 'lunge' ? FARMER.lungeSpeed : FARMER.chaseSpeed;
+      let speed = this.mode === 'lunge' ? FARMER.lungeSpeed * pressure.lunge : FARMER.chaseSpeed;
       if (this.stumbleLeft > 0) speed = Math.min(speed, FARMER.ambleSpeed);
       const move = Math.max(-FARMER.ambleSpeed * dt, Math.min(speed * dt, target - this.x));
       this.x += move;
       this.runPhase += Math.abs(move) / 8;
 
-      // The whiff: he lunges at a turkey that is already in the air and grabs straw.
-      // The meter dumps and he stumbles — jumping the lunge is the player's out.
-      if (this.mode === 'lunge' && gap < 48 && turkey.lift >= 30) {
+      // The whiff: he commits to the lunge at the spot the turkey just left, so a
+      // bird already in the air anywhere inside his reach makes him grab straw.
+      // The meter dumps and he stumbles — jumping the lunge is the player's out,
+      // and the window is wide enough that a fair jump always earns it.
+      if (this.mode === 'lunge' && gap < 110 && turkey.lift >= 30) {
         meter.value = 0.35;
         this.mode = 'chase';
         this.stumbleLeft = 0.9;
         return null;
       }
 
-      // A catch needs hands on the bird: grounded, visible and recovered.
+      // A catch needs hands on the bird: grounded, visible, recovered — and not a
+      // pepper-fired blur, which no hand can hold.
       if (
         this.x + FARMER.width / 2 >= turkey.x - 20 &&
         !turkey.hidden &&
+        !turkey.dashing &&
         turkey.grace <= 0 &&
         turkey.lift < 30
       ) {
