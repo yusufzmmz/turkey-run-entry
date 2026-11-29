@@ -70,6 +70,26 @@ function makePilot(world, { hide = false, dash = false } = {}) {
 export function stageShot(game, name) {
   const world = game.world;
 
+  if (name === 'cover') {
+    const pilot = makePilot(world);
+    for (let i = 0; i < 60 * 45 && world.status === 'running'; i += 1) {
+      game.step(pilot());
+      const t = i / 60;
+      const gap = world.turkey.x - world.farmer.x;
+      const prizeNear = world.props.some(
+        (p) => !p.spent && (p.kind === 'ring' || p.kind === 'corn') && p.x - world.turkey.x > -40 && p.x - world.turkey.x < 320,
+      );
+      // The cover frame: the escape already warm — airborne over the farmyard with
+      // the stage mission under way, a ring or corn arc in reach, the farmer close
+      // enough behind to read at a glance.
+      if (t > 5 && world.turkey.lift > 55 && prizeNear && gap > 120 && gap < 430 && world.mission.progress > 0) break;
+      if (t > 30 && world.turkey.lift > 40 && gap < 500 && !world.turkey.hidden) break;
+      if (t > 42 && !world.turkey.hidden) break;
+    }
+    game.screen = SCREEN_PLAY;
+    return game.screen;
+  }
+
   if (name === 'play') {
     const pilot = makePilot(world);
     for (let i = 0; i < 60 * 30 && world.status === 'running'; i += 1) {

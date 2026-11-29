@@ -38,6 +38,11 @@ export function createMissionBook(seed) {
     get completedCount() {
       return done.filter(Boolean).length;
     },
+
+    /** The kind finished in `stageIndex`, or null while that mission is still open. */
+    completedKind(stageIndex) {
+      return done[stageIndex] ? rotation[stageIndex] : null;
+    },
   };
 }
 

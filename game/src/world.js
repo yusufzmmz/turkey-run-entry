@@ -2,7 +2,7 @@
 // knives, kitchen ovens, corn and haystacks), then steps the turkey and the farmer through
 // it, judging collisions, the catch meter, the score and the finish gate.
 
-import { COURSE, FARMER, METER, MUD, SCORE } from './config.js';
+import { BOONS, COURSE, FARMER, METER, MUD, SCORE } from './config.js';
 import { chance, intRange, makeRandom, range } from './random.js';
 import { createTurkey } from './turkey.js';
 import { createFarmer } from './farmer.js';
@@ -130,6 +130,20 @@ export function createWorld(seed) {
     get mission() {
       return this.missions.forStage(this.stageIndex);
     },
+    /**
+     * The boon this stage runs under: the one the PREVIOUS stage's finished mission
+     * bought (see BOONS in config), or null on the first stage or when that mission
+     * was left unfinished. A mission's reward is no longer spent where it was earned.
+     */
+    get boon() {
+      if (this.stageIndex === 0) return null;
+      const kind = this.missions.completedKind(this.stageIndex - 1);
+      return kind ? BOONS[kind.id] : null;
+    },
+    /** How many stage boons this run has banked (missions finished before the last stage). */
+    get boonsBanked() {
+      return [0, 1].filter((s) => this.missions.completedKind(s)).length;
+    },
     /** The haystack covering the turkey's centre right now, or null. */
     get stackAt() {
       const hit = this.props.find((p) => p.kind === 'haystack' && turkey.x > p.x + 14 && turkey.x < p.x + PROP_BOX.haystack.w - 14);
@@ -174,6 +188,9 @@ export function createWorld(seed) {
         (p) => p.kind === 'mud' && turkey.x > p.x - 10 && turkey.x < p.x + MUD.width + 10,
       );
       turkey.surfaceFactor = inMud ? MUD.slowFactor : 1;
+      // The stage boon, set before anything moves: Warm Wings stretches the dash.
+      const boon = this.boon;
+      turkey.dashFactor = boon ? boon.dashSeconds : 1;
       const turkeyEvents = turkey.step(dt, {
         jump: controls.jump,
         ducking: controls.ducking,
@@ -198,7 +215,18 @@ export function createWorld(seed) {
       this.spotted = meter.value > 0.25;
       if (this.spotted && !wasSpotted) events |= EV.SPOTTED;
 
-      if (farmer.step(dt, turkey, meter, stackAt, FARMER.stagePressure[this.stageIndex]) === 'caught') {
+      // The farmer hunts under his stage pressure, bent by the boon the last
+      // stage's mission bought: a dazed or rattled farmer is a slower hunter.
+      const pressure = FARMER.stagePressure[this.stageIndex];
+      const hunt = boon
+        ? {
+            sight: pressure.sight * boon.sight,
+            fill: pressure.fill * boon.fill,
+            search: pressure.search * boon.search,
+            lunge: pressure.lunge,
+          }
+        : pressure;
+      if (farmer.step(dt, turkey, meter, stackAt, hunt) === 'caught') {
         events |= this.loseLife(true);
         if (this.status !== 'running') return events;
       }
@@ -213,6 +241,8 @@ export function createWorld(seed) {
       const stage = Math.min(2, Math.floor(this.distanceM / COURSE.stageLengthM));
       if (stage !== this.stageIndex) {
         this.stageIndex = stage;
+        // The new stage's boon applies from its first frame, dash included.
+        turkey.dashFactor = this.boon ? this.boon.dashSeconds : 1;
         events |= EV.STAGE;
       }
 

@@ -21,6 +21,8 @@ export function createTurkey() {
     dashLeft: 0,
     /** Ground factor the world sets each step: mud underfoot slows a grounded bird. */
     surfaceFactor: 1,
+    /** Dash-length factor the world sets each step from the stage boon (Warm Wings). */
+    dashFactor: 1,
 
     get grounded() {
       return this.lift <= 0;
@@ -44,7 +46,7 @@ export function createTurkey() {
     tryDash() {
       if (this.dashCharges <= 0 || this.dashing || this.hidden) return false;
       this.dashCharges -= 1;
-      this.dashLeft = DASH.seconds;
+      this.dashLeft = DASH.seconds * this.dashFactor;
       return true;
     },
 
@@ -65,6 +67,7 @@ export function createTurkey() {
       this.dashCharges = DASH.startCharges;
       this.dashLeft = 0;
       this.surfaceFactor = 1;
+      this.dashFactor = 1;
     },
 
     /**

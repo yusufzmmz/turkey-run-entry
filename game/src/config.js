@@ -76,6 +76,33 @@ export const MISSIONS = {
   ],
 };
 
+/**
+ * Stage boons: a finished mission bends the NEXT stage. The plan is a chain, not
+ * three separate errands — what the turkey did in the farmyard is still true in the
+ * barnyard, and the kitchen remembers the barnyard. Each boon rides on top of the
+ * farmer's stage pressure (sight, fill and search multipliers) or stretches the dash.
+ */
+export const BOONS = {
+  'corn-haul': {
+    name: 'Corn Daze',
+    blurb: 'the farmer keeps stopping for spilled corn',
+    short: 'farmer stops for spilled corn',
+    sight: 0.8, fill: 1, search: 1.4, dashSeconds: 1,
+  },
+  'feather-rings': {
+    name: 'Warm Wings',
+    blurb: 'pepper dashes burn longer',
+    short: 'dashes burn longer',
+    sight: 1, fill: 1, search: 1, dashSeconds: 1.45,
+  },
+  'close-shaves': {
+    name: 'Rattled Farmer',
+    blurb: 'the farmer doubts his own nose',
+    short: 'farmer doubts his nose',
+    sight: 1, fill: 0.75, search: 1, dashSeconds: 1,
+  },
+};
+
 /** The catch meter: fills while the farmer can see the turkey up close, drains while hidden. */
 export const METER = {
   /** Distance (px) inside which the farmer spots the turkey. */

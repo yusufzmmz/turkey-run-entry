@@ -1,7 +1,7 @@
 // The shell: owns the canvas, the camera, the screens (title, play, pause, caught, escaped),
 // the HUD and the stage banners. The world module keeps the rules; this one keeps the show.
 
-import { COURSE, GROUND_Y, INK, STEP, VIEW } from './config.js';
+import { BOONS, COURSE, GROUND_Y, INK, STEP, VIEW } from './config.js';
 import { EV, GATE_X, PROP_BOX, createWorld, ovenFlameOn } from './world.js';
 import { escapeGrade } from './missions.js';
 import {
@@ -71,8 +71,11 @@ export function createGame(canvas, seed) {
       const events = world.step(STEP, controls);
       this.elapsed += STEP;
       if (events & EV.STAGE) {
-        this.banner = `Stage ${world.stageIndex + 1} — ${COURSE.stages[world.stageIndex].name}`;
-        this.bannerLeft = 2.4;
+        const boon = world.boon;
+        this.banner = boon
+          ? `Stage ${world.stageIndex + 1} — ${COURSE.stages[world.stageIndex].name} · BOON: ${boon.name} — ${boon.blurb}`
+          : `Stage ${world.stageIndex + 1} — ${COURSE.stages[world.stageIndex].name}`;
+        this.bannerLeft = boon ? 3.6 : 2.4;
       }
       if (events & EV.MISSION) {
         this.banner = 'MISSION COMPLETE — +1 PEPPER DASH!';
@@ -189,7 +192,12 @@ export function createGame(canvas, seed) {
       const mission = world.mission;
       panel(ctx, 18, 84, 520, 46);
       if (mission.done) {
-        text(ctx, `✓ MISSION DONE — ${mission.kind.name}`, 34, 108, { font: 'bold 21px system-ui, sans-serif', colour: '#a8e07c' });
+        // A finished mission is a down payment on the next stage: name its boon.
+        const nextBoon = world.stageIndex < COURSE.stages.length - 1 ? BOONS[mission.kind.id] : null;
+        text(ctx, nextBoon ? `✓ MISSION DONE — next stage: ${nextBoon.name}!` : `✓ MISSION DONE — ${mission.kind.name}`, 34, 108, {
+          font: 'bold 21px system-ui, sans-serif',
+          colour: '#a8e07c',
+        });
       } else {
         text(ctx, `MISSION · ${mission.kind.name}`, 34, 108, {
           font: 'bold 20px system-ui, sans-serif',
@@ -199,6 +207,13 @@ export function createGame(canvas, seed) {
         ctx.fillStyle = INK.corn;
         ctx.fillRect(330, 101, 110 * (mission.progress / mission.kind.target), 12);
         text(ctx, `${mission.progress}/${mission.kind.target}`, 452, 108, { font: 'bold 17px system-ui, sans-serif' });
+      }
+
+      // The stage boon chip: the last stage's errand, still bending this one.
+      const boon = world.boon;
+      if (boon) {
+        panel(ctx, 18, 138, 520, 40);
+        text(ctx, `STAGE BOON · ${boon.name} — ${boon.short}`, 34, 159, { font: 'bold 17px system-ui, sans-serif', colour: '#ffe9a3' });
       }
 
       // Pepper dash charges, right under the lives: spent peppers go pale.
@@ -243,7 +258,7 @@ export function createGame(canvas, seed) {
         'S / ↓ — slide under carving knives · duck in a haystack to hide',
         'SHIFT — pepper dash: burst through a fence, if you carry a pepper',
         'Finish each stage\u2019s mission — corn, feather rings, close shaves —',
-        'to earn more peppers. Reach the open gate at 1,800 m to escape.',
+        'to earn peppers and bend the next stage your way. Gate: 1,800 m.',
       ];
       lines.forEach((line, i) => text(ctx, line, VIEW.width / 2, 292 + i * 36, { font: '21px system-ui, sans-serif', align: 'center' }));
       const pulse = 0.65 + Math.sin(this.elapsed * 4) * 0.35;
@@ -281,7 +296,7 @@ export function createGame(canvas, seed) {
       const rows = [
         `Distance  ${Math.floor(world.distanceM)} m of 1,800 m`,
         `Corn grabbed  ${world.corn}`,
-        `Missions completed  ${world.missions.completedCount} of 3`,
+        `Missions completed  ${world.missions.completedCount} of 3 · Boons banked  ${world.boonsBanked}`,
         `Final score  ${world.score}   ·   Best  ${bestScore}`,
       ];
       rows.forEach((row, i) => text(ctx, row, VIEW.width / 2, 356 + i * 42, { font: 'bold 25px system-ui, sans-serif', align: 'center' }));
